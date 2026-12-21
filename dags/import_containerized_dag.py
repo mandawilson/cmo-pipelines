@@ -205,7 +205,9 @@ def _run_management_script(script, target):
     env.pop("AWS_ROLE_ARN", None)
     env.pop("AWS_WEB_IDENTITY_TOKEN_FILE", None)
     config_path = _color_swap_path(target)
-    if script == "airflow-transfer-deployment.sh" and target == "public":
+    # Every color-swap transfer writes into temp_dir_path and commits the new
+    # ingress to knowledgesystems-k8s-deployment. A fresh worker pod has neither.
+    if script == "airflow-transfer-deployment.sh":
         import shlex
         import yaml
 
@@ -214,7 +216,7 @@ def _run_management_script(script, target):
         Path(config["temp_dir_path"]).mkdir(parents=True, exist_ok=True)
         checkout = Path(config["ks_k8s_depl_repo_dirpath"])
         checkout.parent.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(prefix="public-switch-key-") as key_dir:
+        with TemporaryDirectory(prefix="switch-key-") as key_dir:
             key = Path(key_dir) / "id_ed25519"
             shutil.copyfile("/var/run/airflow-git/id_ed25519", key)
             key.chmod(0o600)

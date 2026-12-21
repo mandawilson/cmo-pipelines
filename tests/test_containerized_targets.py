@@ -163,6 +163,37 @@ class ContainerizedTargetsTest(unittest.TestCase):
                 for c in calls[1:]:
                     self.assertEqual(c.kwargs["env"], env)
 
+    def test_transfer_prepares_temp_dir_and_deployment_repo_for_each_target(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock
+        run_script = self.dag.get_task("transfer_deployment_color").python_callable.__globals__["_run_management_script"]
+        for target in ("public", "containerized", "triage"):
+            with self.subTest(target=target), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                config_path = root / "color-swap.yaml"
+                temp_dir = root / "tmp" / f"import-cron-{target}"
+                checkout = root / "git-repos" / "knowledgesystems-k8s-deployment"
+                config_path.write_text(
+                    f"temp_dir_path: {temp_dir}\nks_k8s_depl_repo_dirpath: {checkout}\n"
+                )
+                run = Mock(return_value=SimpleNamespace(returncode=0))
+
+                def copy_key(src, dst):
+                    Path(dst).write_text("test-key")
+
+                with patch.dict(run_script.__globals__,
+                                _color_swap_path=lambda env, path=config_path: str(path),
+                                _manage_props_path=lambda env: str(root / "manage.properties"),
+                                _run_and_stream=run), \
+                     patch("dags.import_containerized_dag.shutil.copyfile", side_effect=copy_key):
+                    run_script("airflow-transfer-deployment.sh", target)
+                self.assertTrue(temp_dir.is_dir())
+                self.assertTrue(checkout.parent.is_dir())
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertEqual(commands[0][:4], ["git", "clone", "--branch", "master"])
+                self.assertEqual(commands[0][-1], str(checkout))
+                self.assertEqual(commands[-1][0], "/data/portal-cron/scripts/airflow-transfer-deployment.sh")
+
     def test_hgnc_failure_cleanup_checks_which_task_acquired_management(self):
         from unittest.mock import Mock
         from airflow.exceptions import AirflowException
